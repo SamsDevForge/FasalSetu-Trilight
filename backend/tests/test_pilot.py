@@ -145,6 +145,51 @@ def test_isolation_and_replacement(rig):
     assert g.get("/api/me").status_code == 401
 
 
+def test_multiple_controllers_and_stale_probe(rig, monkeypatch):
+    c, f, p = rig
+    q = post(c, "install/" + f + "/plots", name="Orchard", location="West")["id"]
+    sensor = post(
+        c,
+        "install/nodes",
+        plot=q,
+        location="Tree",
+        kind="sensor",
+        serial="Q1",
+        note="Placement",
+    )
+    a, b = assign(c, p, "AA"), assign(c, p, "BB")
+    for n, moisture in [(a, 1), (b, 50), (sensor, 95)]:
+        send(
+            c,
+            n,
+            device_id=n["device_id"],
+            moisture=moisture,
+            ph=6.5,
+            nitrogen=0,
+            phosphorus=4,
+            potassium=5,
+        )
+        verify(c, n)
+    rows = c.get("/api/farms/" + f + "/live").json()["nodes"]
+    assert {n["serial"]: n["latest"]["moisture"] for n in rows} == {
+        "AA": 1,
+        "BB": 50,
+        "Q1": 95,
+    }
+    assert len([n for n in rows if n["plot"] == p]) == 2
+    post(c, "nodes/" + sensor["id"] + "/command", 409, mode="off")
+    post(c, "nodes/" + a["id"] + "/command", 202, mode="remote_on")
+    assert send(c, b, device_id="BB", sequence=1)["command"]["mode"] == "off"
+    assert send(c, a, device_id="AA", sequence=1)["command"]["mode"] == "remote_on"
+    monkeypatch.setenv("CROP_MODEL_API_URL", "https://example.invalid")
+    monkeypatch.setenv("CROP_MODEL_NPK_UNIT", "mg/kg")
+    monkeypatch.setenv("PROBE_NPK_UNIT", "mg/kg")
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now + 25)
+    post(c, "plots/" + q + "/predict", 409, source="node", id=sensor["id"], month=6)
+    assert send(c, a, device_id="AA", sequence=2)["command"]["mode"] == "off"
+
+
 def test_delivery_and_timeouts(rig, monkeypatch):
     c, f, p = rig
     n = assign(c, p)

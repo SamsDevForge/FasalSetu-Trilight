@@ -113,6 +113,8 @@ See the [FastAPI HTTP contract](../backend/README.md#http-contract) for request 
 
 ## TRILIGHT flow check
 
+Select an interrupt-capable input within D6–D13 for this sketch. Confirm operation on your specific board with the meter before commissioning. The [Renesas core](https://github.com/arduino/ArduinoCore-renesas/blob/1.6.0/cores/arduino/Interrupts.cpp) maps the interrupt argument to the pin number. The sketch leaves the reading unknown until the first pulse after each boot. A later zero still needs an on-site check if water is expected.
+
 Leave the optional input disabled until the installer has checked the meter's electrical interface, pulse edge, supported interrupt pin and calibration against the actual board. Use a dedicated, unused pin. Set `FARMSENSE_FLOW_PIN` and the measured `FARMSENSE_PULSES_PER_LITRE` in the private header for a compatible rising-edge meter. CI values are compile fixtures only. The pulse counter is independent of relay state, so a stuck valve can still produce readings after a Stop.
 
 Collect a known volume at several flow rates and record pulses per litre, elapsed time and error against a reference. With a supervised test rig compare queued, sent, acknowledged, relay and measured-flow times for Start, Stop, rain, lost telemetry, expiry and reboot. Record a disconnected meter and a blocked outlet separately. A zero pulse count can indicate a missing signal. Confirm the outlet physically. Use [the evidence sheet](../PILOT.md) and withhold any verified-watering claim until the checks pass.

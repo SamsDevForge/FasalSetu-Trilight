@@ -60,6 +60,7 @@ static_assert(FARMSENSE_PULSES_PER_LITRE > 0, "Set measured pulses per litre");
 volatile uint32_t flowPulses = 0;
 uint32_t flowWindowStart = 0;
 bool flowReady = false;
+bool flowSignalSeen = false;
 void onFlowPulse() { ++flowPulses; }
 
 void addFlow(JsonDocument& doc) {
@@ -72,6 +73,9 @@ void addFlow(JsonDocument& doc) {
   flowPulses = 0;
   interrupts();
   flowWindowStart = now;
+  // A missing interrupt source or an uncommissioned meter must stay unknown.
+  if (count > 0) flowSignalSeen = true;
+  if (!flowSignalSeen) return;
   // Discard an extended offline window instead of displaying it as current flow.
   if (elapsed <= SAMPLE_INTERVAL_MS * 3UL) {
     doc["flow_lpm"] = count * 60000.0F / (elapsed * float(FARMSENSE_PULSES_PER_LITRE));
@@ -248,13 +252,12 @@ void setup() {
   digitalWrite(RELAY_PIN, RELAY_OFF);
   pinMode(RELAY_PIN, OUTPUT);
 #if defined(FARMSENSE_FLOW_PIN) && defined(FARMSENSE_PULSES_PER_LITRE)
-  const int flowInterrupt = digitalPinToInterrupt(FARMSENSE_FLOW_PIN);
-  if (flowInterrupt != NOT_AN_INTERRUPT) {
-    pinMode(FARMSENSE_FLOW_PIN, INPUT_PULLUP);
-    attachInterrupt(flowInterrupt, onFlowPulse, RISING);
-    flowWindowStart = millis();
-    flowReady = true;
-  }
+  static_assert(FARMSENSE_FLOW_PIN >= 6 && FARMSENSE_FLOW_PIN <= 13,
+                "Use an unused interrupt-capable digital input within D6-D13");
+  pinMode(FARMSENSE_FLOW_PIN, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(FARMSENSE_FLOW_PIN), onFlowPulse, RISING);
+  flowWindowStart = millis();
+  flowReady = true;
 #endif
   pinMode(SOIL_PIN, INPUT); pinMode(RAIN_PIN, INPUT);
   pinMode(MAX485_DE_RE, OUTPUT); digitalWrite(MAX485_DE_RE, LOW);
