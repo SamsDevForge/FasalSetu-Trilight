@@ -10,3 +10,8 @@ dist
 **/.pytest_cache
 **/data
 **/arduino_secrets.h
+
+.tools
+.packages
+*.sqlite3*
+*.backup

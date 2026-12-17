@@ -1,126 +1,61 @@
-# NxTYield – FarmSense AI
+# NxTYield · NIAT TRILIGHT
 
-An IoT-powered smart agriculture system combining soil and environmental monitoring, local and remote irrigation, ML-based crop recommendations, and a React dashboard with a digital farm twin.
+A local-first FarmSense pilot for growers and installers. React and Three.js show which area needs attention. FastAPI keeps the device, location, receipt time and grower records together. The Arduino handles the local irrigation loop.
 
-[See the dashboard](https://nxt-yield-final.vercel.app/) · [Local setup](#get-started) · [Firmware and wiring](hardware/README.md) · [Telemetry and irrigation API](backend/README.md)
+The first commit imports [NxTYield_Final at 63064ce](https://github.com/SamsDevForge/NxTYield_Final/tree/63064ceca6e3cc7e3328eb75fe0351d3c8f7c19d) with the matching 3D review build's source patch. It includes the static preview, Retry 3D, context recovery and responsive framing. The original landing page is a product illustration. Later prototype builds are excluded.
 
-## Achievement
+## Run on a laptop
 
-🏆 **1st Runner-Up | Makers Conclave, Hyderabad | ₹1,00,000 Prize Winner**
+Use Python 3.12 and Node 22. In a terminal at the repository root, create and activate a Python virtual environment, then run the following.
 
-Our team received **₹1,00,000 in prize money** for **NxTYield – FarmSense AI** at the **Makers Conclave, Hyderabad**.
-
-## What it does
-
-- **Monitor the field:** soil moisture, DS18B20 soil temperature, BME280 air temperature/humidity/pressure, rain detection, and RS485 NPK integration.
-- **Control irrigation:** automatic moisture control, timed remote watering, Stop, rain priority, and a local LCD.
-- **Connect hardware over HTTP:** the Arduino posts JSON to FastAPI and receives commands in the response. SQLite retains readings and commands across server restarts.
-- **Show confirmed state:** the dashboard separates accepted commands from Arduino acknowledgments and reports offline/stale data.
-- **Support decisions:** weather, crop recommendations, AI-assisted insights, and a visual farm twin through the existing web integrations.
-
-**Prototype pH was simulated because the physical probe was not working. The hardware API leaves pH null. NPK values remain unavailable until the exact probe protocol and units are verified.**
-
-## Architecture
-
-```mermaid
-flowchart LR
-    Sensors["Soil / BME280 / rain / NPK"] --> Arduino["Arduino UNO R4 WiFi"]
-    Arduino --> LCD["16×2 LCD"]
-    Arduino --> Relay["Relay / irrigation pump"]
-    Arduino -->|"HTTP POST telemetry"| FastAPI["FastAPI + persistent SQLite"]
-    FastAPI -->|"Command in HTTP response"| Arduino
-    Dashboard["React dashboard / digital farm twin"] <-->|"Same-origin /api routes"| API["NxTYield server functions"]
-    API <-->|"Authenticated HTTP"| FastAPI
-    API --> Services["Crop model / weather / AI services"]
+```sh
+python -m pip install -r backend/requirements-dev.txt
+python -m backend.manage staff installer
+python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000
 ```
 
-The Arduino only makes outbound requests. The browser uses NxTYield's existing API routes; service credentials stay server-side. The Arduino reports its relay output, which is distinct from a measured water-flow reading.
+The staff command prompts for a password once. Keep the same working directory and database URL across commands. In a second terminal run the frontend.
 
-## Get started
-
-**Explore without a device.** Start the frontend and select **Demo Mode** to see sample readings. Connect FastAPI and the Arduino to validate live telemetry and irrigation on your rig.
-
-**Connect the field unit.**
-
-1. **Start FastAPI:** follow the [backend setup guide](backend/README.md) to create private keys and run the service on port 8000.
-2. **Configure the dashboard:** copy [`.env.example`](.env.example) to `.env.local`, set its service URLs and keys, then run:
-
-   ```bash
-   npm ci
-   npm run dev
-   ```
-
-3. **Configure the board:** follow the [hardware guide](hardware/README.md), set WiFi/server details in a private `arduino_secrets.h`, then compile/upload [the sketch](hardware/FarmSenseAI/FarmSenseAI.ino).
-4. Open `/dashboard`. Enter the operator key in **Remote Irrigation** to use Auto, Water now, and Stop. A command becomes confirmed after fresh Arduino telemetry acknowledges it.
-
-The firmware starts with the relay off. Timed watering lasts 5–300 seconds; rain, sensor faults, command expiry and lost server contact can hold it off. See the [control rules](hardware/README.md#irrigation-control).
-
-## Hardware
-
-| Component | Role |
-| --- | --- |
-| **Arduino UNO R4 WiFi** | Sensor/controller board and HTTP client |
-| **SEN0193** | Analog soil moisture, calibrated to a relative percentage |
-| **DS18B20** | Soil temperature |
-| **BME280** | Air temperature, relative humidity and pressure |
-| **LM393 rain module** | Digital rain indication |
-| **SN-3002-TR-N-N-NPK-N01 via MAX485** | RS485 nutrient probe; confirm register map and units |
-| **16×2 I2C LCD** | Local moisture, temperature and relay status |
-| **Relay and pump** | Irrigation output |
-
-The controller is an extension of the maintainer-supplied reconstructed sketch. It is not the archived firmware from the event. Software checks and board compilation do not replace validation on the physical rig.
-
-## Repository layout
-
-```text
-backend/                         FastAPI service, SQLite store, tests and hosting guide
-hardware/FarmSenseAI/            BME280 WiFi firmware and private-configuration template
-hardware/README.md               Pin map, libraries, calibration and control behavior
-src/                            React dashboard and digital farm twin
-api/                            Same-origin sensors, irrigation, weather and AI routes
-server/                         Upstream adapters and their tests
-tests/e2e/                      Browser test of the hardware/API/dashboard flow
-.github/workflows/farmsense.yml  Backend, dashboard, browser and firmware checks
+```sh
+npm ci
+npm run dev -- --host 127.0.0.1
 ```
 
-## Deployment and configuration
+Open [Installer](http://127.0.0.1:5173/install) and sign in. The Vite development server proxies the dashboard API to FastAPI. The default database is a new local `trilight.sqlite3`. Set `DATABASE_URL` to a dedicated PostgreSQL database **before** creating staff to use PostgreSQL. See [.env.example](.env.example) for environment variables. The Python processes read exported variables.
 
-Host FastAPI with HTTPS and a **persistent disk**. The included Dockerfile supports a mounted SQLite volume. Keep NxTYield's frontend on Vercel or another compatible host; do not use an ephemeral function filesystem for the backend database.
+1. Create a farm and map its named areas using landmarks. An optional town centre enables the local forecast.
+2. For a records-only trial, confirm that no equipment is present and issue a handover code. For hardware, assign each serial once, set the firmware's ID and private key, confirm placement against a current packet, then issue the code.
+3. Have the grower open [Dashboard](http://127.0.0.1:5173/dashboard) in a separate browser profile, choose **I have a handover code** and enter a login and password. A code expires in 24 hours and can be claimed once. An existing user can claim another farm with their existing credentials.
+4. Start with the whole farm. Choose an area to see its devices, then a placement for values, checks, history and controller actions. Use [Crop Plan](http://127.0.0.1:5173/crop) to record tests, plantings, stage changes and daily work. Staff can remove access on the installer page.
 
-For Vercel, use `npm run build` and output directory `dist`. Set these server-side variables and redeploy:
+## What the pilot measures
 
-| Variable | Purpose |
-| --- | --- |
-| `SENSOR_API_URL` | FastAPI `/sensor-data` URL |
-| `SENSOR_HISTORY_API_URL` | FastAPI `/sensor-history` URL |
-| `IRRIGATION_API_URL` | FastAPI `/irrigation-active` URL |
-| `FARMSENSE_API_KEY` | Matches the backend's dashboard service key |
-| `IRRIGATION_CONTROL_KEY` | Separate key entered by an operator to authorize commands |
-| `CROP_MODEL_API_URL` | Separate ML crop-prediction service |
-| `OPENWEATHER_API_KEY`, `WEATHER_CITY` | Weather configuration |
-| `GROQ_API_KEY`, `GROQ_MODEL` | Optional AI provider configuration |
+- **Farm Health** counts fresh, verified moisture readings meeting the firmware's example 35% lower threshold. The denominator is visible. This is a narrow screening rule requiring field calibration. NPK, pH and missing data do not influence it.
+- **System Health** counts passing operational checks. The local assistant explains rule flags and has no device privileges. The forecast uses a rounded locality and a 15-minute server cache. Without coordinates, weather stays unavailable.
+- **Crop Plan** supports tomato and onion, a single active cycle per plot and archived cycles. Days start at 1 on the actual sowing or transplant date in India. Growers confirm stages. The scouting prompts reference TNAU's [tomato](https://www.agritech.tnau.ac.in/crop_protection/tomato/tomato_1.html) and [onion](https://agritech.tnau.ac.in/crop_protection/onion/onion_1.html) field signs. Local agronomist review is pending. No treatment rates or automatic watering are prescribed.
+- **Water delivery** needs a measured flow signal. The optional pulse input is disabled by default. No physical watering result has been verified. See the [hardware checklist](hardware/README.md#trilight-flow-check).
+- **Model** training files are absent. The external predictor stays disabled until its URL and input units are confirmed. Numeric inputs come from one compatible plot test or one fresh verified probe. The model never supplies a pump action.
 
-The checked-in localhost URLs work when FastAPI runs on the same computer as the development server. A deployed app needs publicly reachable HTTPS service URLs. The board needs a LAN IP or real hostname, not `127.0.0.1`.
+## Checks and rollout
 
-`npm run dev` serves the UI and local API handlers. `npm run preview` previews the frontend build only. Set `VITE_API_BASE_URL` only when intentionally changing the API origin; never put private keys in `VITE_*` variables.
-
-## Data and verification
-
-Hardware routes return unavailable/stale status when FastAPI or the controller cannot be reached. They do not silently substitute generated readings or successful pump commands. The frontend's explicit **Demo Mode** remains available, with physical irrigation controls disabled.
-
-```bash
+```sh
 python -m pytest backend/tests -q
-npm test
 npm run lint
+npm test
 npm run build
+npx playwright install chromium
 npm run test:e2e
 ```
 
-Browser-test prerequisites and Arduino compilation instructions are in the [backend guide](backend/README.md#verification) and [hardware guide](hardware/README.md).
+The browser suite uses a temporary database, fake credentials and loopback servers on ports 5174 and 8001. For a separate empty PostgreSQL test database set `TRILIGHT_TEST_URL` and run `python -m pytest backend/tests/test_pilot.py -q`, then `python -m backend.tests.load`. Both use disposable schemas. The load script schedules 100 synthetic nodes every two seconds for six rounds through ASGI. It excludes field networking, browser traffic and prolonged load.
 
-## References
+See [operations and recovery](backend/README.md) for isolation, backup and handover. Keep local, staging and pilot credentials separate. Budget for the measured storage, traffic and uptime before choosing a free host. No hosting or deployment is configured.
 
-- [Arduino UNO R4 WiFi](https://docs.arduino.cc/hardware/uno-r4-wifi/)
-- [Arduino WiFi and HTTPS examples](https://docs.arduino.cc/tutorials/uno-r4-wifi/wifi-examples)
-- [Bosch BME280](https://www.bosch-sensortec.com/en/products/environmental-sensors/humidity-sensors-bme280)
-- [FastAPI](https://fastapi.tiangolo.com/)
+### Before a grower pilot
+
+- Use the [bench record](PILOT.md) to capture measured behaviour, installation issues and repeatability. Compile both stock and flow-equipped firmware. Validate the chosen sensor, flow calibration, relay polarity, disconnect behaviour and physical Stop independently.
+- Review the crop content and rule thresholds with local growers and an agronomist. Ask growers to find the affected area unaided. Record success, time and confusing wording before expanding crops or languages.
+- Restore a backup to separate staging and repeat permission tests. Configure HTTPS, secure cookies, login throttling, monitoring and retention before internet access. Run a sustained load test with realistic network delays and concurrent viewers.
+- Begin with one supervised site, then a small grower group. Expand only after reviewing incident logs and meeting the TRR evidence gates. No TRL or grant approval is implied.
+
+[Phone screenshot from the simulated installer account](docs/phone.png)

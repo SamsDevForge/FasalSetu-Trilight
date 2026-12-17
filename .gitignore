@@ -44,3 +44,5 @@ playwright-report/
 .tools/
 .packages/
 .ruff_cache/
+
+*.backup

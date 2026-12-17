@@ -102,6 +102,7 @@ The controller posts to **`/telemetry`** approximately every two seconds plus pr
 | `ph` | Null until a working physical pH integration is added |
 | `rain_detected` | Rain input state |
 | `irrigation_active` | Actual commanded relay output; not measured water flow |
+| `flow_lpm` | Optional measured pulse rate in litres per minute. Omitted without a usable sample window. |
 | `control_mode`, `control_reason` | Applied control mode and active interlock/reason |
 | `applied_command_id` | Last command accepted by the controller |
 | `sensor_errors` | Sensor/protocol availability notes |
@@ -109,3 +110,9 @@ The controller posts to **`/telemetry`** approximately every two seconds plus pr
 Each successful response carries `command_id`, `mode`, `remaining_seconds` and related command metadata. The controller applies it locally; the next telemetry packet acknowledges it and reports relay state. The server timestamps samples and marks them stale after its configured freshness window.
 
 See the [FastAPI HTTP contract](../backend/README.md#http-contract) for request examples, endpoint roles, hosting and dashboard configuration. Crop inference remains in the separate ML service; it does not run on this Arduino.
+
+## TRILIGHT flow check
+
+Leave the optional input disabled until the installer has checked the meter's electrical interface, pulse edge, supported interrupt pin and calibration against the actual board. Use a dedicated, unused pin. Set `FARMSENSE_FLOW_PIN` and the measured `FARMSENSE_PULSES_PER_LITRE` in the private header for a compatible rising-edge meter. CI values are compile fixtures only. The pulse counter is independent of relay state, so a stuck valve can still produce readings after a Stop.
+
+Collect a known volume at several flow rates and record pulses per litre, elapsed time and error against a reference. With a supervised test rig compare queued, sent, acknowledged, relay and measured-flow times for Start, Stop, rain, lost telemetry, expiry and reboot. Record a disconnected meter and a blocked outlet separately. A zero pulse count can indicate a missing signal. Confirm the outlet physically. Use [the evidence sheet](../PILOT.md) and withhold any verified-watering claim until the checks pass.

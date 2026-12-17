@@ -1,347 +1,551 @@
-import { useMemo, useState } from 'react';
-import { Sprout, CheckCircle, BarChart2, Droplets, Zap, AlertTriangle } from 'lucide-react';
-import { predictCrop } from '../lib/api';
+import { useState } from 'react';
 import { useFarmData } from '../context/FarmDataContext';
-import { buildDemoCropPrediction } from '../lib/demoData';
-import { compactValue, cropName, formatValue, MONTHS, nutrientStatus, phStatus, toNumber } from '../lib/farmUtils';
-import './Crop.css';
+import { when } from '../lib/api';
+import { CROP_LABELS } from '../lib/farmUtils';
+import Weather from './Weather';
 
-const growthPhases = [
-  { name: 'Seedling', range: 'Day 0-10' },
-  { name: 'Vegetative', range: 'Pending' },
-  { name: 'Flowering', range: 'Pending' },
-  { name: 'Pod Fill', range: 'Pending' },
-  { name: 'Maturity & Harvest', range: 'Pending' },
-];
-
-function conditionLevel(key, value) {
-  if (key === 'ph') return phStatus(value).text;
-  return nutrientStatus(key, value).label;
-}
-
-function seasonForMonth(month) {
-  if (month >= 6 && month <= 10) return 'Kharif';
-  if (month >= 11 || month <= 3) return 'Rabi';
-  return 'Zaid';
-}
-
-function Crop() {
-  const { latest, weather, summary } = useFarmData();
-  const [hasPlanted, setHasPlanted] = useState(false);
-  const [prediction, setPrediction] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [plantingMonth, setPlantingMonth] = useState(new Date().getMonth() + 1);
-  const city = weather?.city && weather?.country ? `${weather.city},${weather.country}` : 'Pune';
-  const sensorPh = toNumber(latest?.ph);
-  const hasSensorPh = sensorPh !== null;
-  const phForModel = hasSensorPh ? sensorPh : null;
-  const plantingMonthName = MONTHS[plantingMonth - 1];
-  const plantingSeason = seasonForMonth(plantingMonth);
-
-  const modelInputs = useMemo(() => ({
-    city: city.split(',')[0],
-    planting_month: plantingMonth,
-    N: toNumber(latest?.nitrogen),
-    P: toNumber(latest?.phosphorus),
-    K: toNumber(latest?.potassium),
-    ph: phForModel,
-  }), [city, plantingMonth, latest, phForModel]);
-
-  const canPredict = summary.hasSensor
-    && Number.isFinite(modelInputs.N)
-    && Number.isFinite(modelInputs.P)
-    && Number.isFinite(modelInputs.K)
-    && hasSensorPh;
-
-  const selectedCrop = prediction ? cropName(prediction.prediction) : 'Awaiting model run';
-  const modelWeather = prediction?.weather_used || (weather?.available ? weather?.current : {}) || {};
-  const soilScore = summary.healthScore;
-  const scoreText = soilScore === null ? '--' : soilScore;
-
-  function handleMonthChange(event) {
-    setPlantingMonth(Number(event.target.value));
-    setPrediction(null);
-    setError('');
+const guide = {
+  Tomato: {
+    Establishment: [
+      'Mark any wilted or missing plants.',
+      'A count now gives you a baseline for the next walk.',
+    ],
+    'Leaf growth': [
+      'Look at tender leaves for chewing.',
+      'Early feeding marks are easier to compare if you record the row.',
+    ],
+    Flowering: [
+      'Mark where the first flower clusters appear.',
+      'Revisit these plants to check fruit set.',
+    ],
+    Fruiting: [
+      'Look for round holes in tomatoes.',
+      'This can be a sign of fruit borer. Record the damage for local advice.',
+    ],
+    Harvest: [
+      'Record damaged and sound fruit separately.',
+      'Compare losses across pickings.',
+    ],
+  },
+  Onion: {
+    Establishment: [
+      'Mark gaps in the onion rows.',
+      'Check the same spots for new growth on the next walk.',
+    ],
+    'Leaf growth': [
+      'Look for silvery patches or drying tips.',
+      'These can occur with thrips. Record which rows need inspection.',
+    ],
+    'Bulb growth': [
+      'Compare bulb swelling along each row.',
+      'Mark uneven patches so you can follow up in the same place.',
+    ],
+    Maturity: [
+      'Record where tops have fallen over.',
+      'This helps compare maturity across the plot.',
+    ],
+    Harvest: [
+      'Record damaged and intact bulbs separately.',
+      'Track losses by harvest date.',
+    ],
+  },
+};
+function DailyCheck({ path, task, label, today, done }) {
+  const { post, write } = useFarmData();
+  const [checked, setChecked] = useState(done);
+  const [saving, setSaving] = useState(false);
+  async function toggle(e) {
+    const value = e.target.checked;
+    setChecked(value);
+    setSaving(true);
+    if (!(await post(path + '/tasks', { task, date: today, done: value })))
+      setChecked(done);
+    setSaving(false);
   }
-
-  async function handlePredict() {
-    setError('');
-    if (!canPredict) {
-      setError('Live NPK and pH readings are required before calling the crop model.');
-      return;
-    }
-
-    setLoading(true);
-    try {
-      if (summary.demoMode) {
-        setPrediction(buildDemoCropPrediction(modelInputs, latest, weather));
-        return;
-      }
-
-      const result = await predictCrop(modelInputs);
-      if (result.available === false || result.success === false) {
-        setPrediction(null);
-        setError(result.message || 'Crop model API not available');
-        return;
-      }
-      if (result.prediction === undefined || result.prediction === null) throw new Error('Crop model API not available');
-      setPrediction({
-        success: true,
-        available: true,
-        weather_used: result.weather_used,
-        provider: result.provider || 'render',
-        prediction: result.prediction,
-      });
-    } catch (err) {
-      setError(err.name === 'AbortError' ? 'Model request timed out. Try again in a moment.' : err.message);
-    } finally {
-      setLoading(false);
-    }
-  }
-
   return (
-    <div className="container page-crop">
-      {!hasPlanted ? (
-        <div className="crop-planning-phase">
-          <div className="panel mb-4">
-            <div className="panel-header">
-              <h2 className="panel-title">FarmSense AI Field Conditions</h2>
-              <span className={`badge ${summary.hasSensor ? 'badge-success' : 'badge-warning'}`}>
-                {summary.hasSensor ? 'Live Sensor Data' : 'Waiting for Sensors'}
-              </span>
-            </div>
-            <div className="conditions-grid">
-              <div className="condition-node">
-                <span className="cn-label">Nitrogen (N)</span>
-                <span className="cn-val text-success">{conditionLevel('nitrogen', latest?.nitrogen)}</span>
-                <span className="cn-sub">{formatValue(latest?.nitrogen, { unit: 'mg/kg' })}</span>
-              </div>
-              <div className="condition-node">
-                <span className="cn-label">Phosphorus (P)</span>
-                <span className="cn-val text-warning">{conditionLevel('phosphorus', latest?.phosphorus)}</span>
-                <span className="cn-sub">{formatValue(latest?.phosphorus, { unit: 'mg/kg' })}</span>
-              </div>
-              <div className="condition-node">
-                <span className="cn-label">Potassium (K)</span>
-                <span className="cn-val text-success">{conditionLevel('potassium', latest?.potassium)}</span>
-                <span className="cn-sub">{formatValue(latest?.potassium, { unit: 'mg/kg' })}</span>
-              </div>
-              <div className="condition-node">
-                <label className="cn-label" htmlFor="planting-month">Planting Month</label>
-                <select id="planting-month" className="month-select" value={plantingMonth} onChange={handleMonthChange}>
-                  {MONTHS.map((month, index) => (
-                    <option key={month} value={index + 1}>{month}</option>
-                  ))}
-                </select>
-                <span className="cn-sub">{plantingSeason} season</span>
-              </div>
-              <div className="condition-node">
-                <span className="cn-label">Soil pH</span>
-                <span className="cn-val">{conditionLevel('ph', modelInputs.ph)}</span>
-                <span className="cn-sub">{hasSensorPh ? formatValue(latest?.ph, { unit: 'pH' }) : 'Waiting for live sensor'}</span>
-              </div>
-              <div className="condition-node">
-                <span className="cn-label">Avg. Temperature</span>
-                <span className="cn-val">
-                  {modelWeather.avg_temperature !== undefined || modelWeather.temperature !== undefined
-                    ? formatValue(modelWeather.avg_temperature ?? modelWeather.temperature, { unit: 'C' })
-                    : 'API not available'}
-                </span>
-                <span className="cn-sub">{city}</span>
-              </div>
-              <div className="condition-node">
-                <span className="cn-label">Soil Moisture</span>
-                <span className="cn-val">{formatValue(latest?.moisture, { unit: '%' })}</span>
-                <span className="cn-sub">Latest field reading</span>
-              </div>
-            </div>
-          </div>
-
-          {error && (
-            <div className="panel mb-4">
-              <p className="text-warning text-sm">{error}</p>
-            </div>
-          )}
-
-          <div className="crops-comparison-grid">
-            <div className="panel crop-card recommended">
-              <div className="crop-card-header">
-                <div>
-                  <div className="badge badge-success mb-2">Primary Recommendation</div>
-                  <h3 className="crop-name">{selectedCrop}</h3>
-                  <p className="crop-variety text-muted">
-                    {prediction ? `Model result for ${plantingMonthName} in ${modelInputs.city}` : 'Run the ML model with live soil readings'}
-                  </p>
-                </div>
-                <div className="crop-score">
-                  <span className="score-val">{scoreText}</span>
-                  <span className="score-label text-muted">/ 100</span>
-                </div>
-              </div>
-
-              <div className="suitability-bar-wrapper mt-3">
-                <div className="suitability-bar success" style={{ width: `${soilScore ?? 0}%` }}></div>
-              </div>
-
-              <div className="crop-factors mt-4">
-                <div className={canPredict ? 'factor success' : 'factor warning'}>
-                  {canPredict ? <CheckCircle size={14} /> : <AlertTriangle size={14} />}
-                  Live NPK and pH {canPredict ? 'ready for model input' : 'required before prediction'}
-                </div>
-                <div className={hasSensorPh ? 'factor success' : 'factor warning'}>
-                  {hasSensorPh ? <CheckCircle size={14} /> : <AlertTriangle size={14} />}
-                  pH {hasSensorPh ? 'from live sensor' : 'waiting for live sensor'}
-                </div>
-                <div className="factor success"><CheckCircle size={14} /> City: {modelInputs.city}</div>
-                <div className="factor success"><CheckCircle size={14} /> Planting month: {plantingMonthName}</div>
-              </div>
-
-              <div className="crop-metrics mt-4">
-                <div className="cm-item">
-                  <span className="cm-label">Model Output</span>
-                  <span className="cm-val text-success">{prediction ? selectedCrop : 'Not run'}</span>
-                </div>
-                <div className="cm-item">
-                  <span className="cm-label">Climate Window</span>
-                  <span className="cm-val">{prediction?.weather_used?.season_length || 'Pending'}</span>
-                </div>
-                <div className="cm-item">
-                  <span className="cm-label">Rainfall Used</span>
-                  <span className="cm-val">{prediction?.weather_used?.avg_rainfall !== undefined ? `${prediction.weather_used.avg_rainfall} mm` : 'Pending'}</span>
-                </div>
-              </div>
-
-              <button className="btn btn-primary w-full mt-4" onClick={prediction ? () => setHasPlanted(true) : handlePredict} disabled={loading}>
-                {loading ? 'Calling ML Model...' : prediction ? 'Authorize Deployment' : 'Run FarmSense AI Crop Model'}
-              </button>
-            </div>
-
-            <div className="panel crop-card">
-              <div className="crop-card-header">
-                <div>
-                  <div className="badge badge-warning mb-2">Alternative</div>
-                  <h3 className="crop-name">{prediction ? 'Not Returned' : 'Awaiting Result'}</h3>
-                  <p className="crop-variety text-muted">Uses the same live field context for comparison and re-run decisions.</p>
-                </div>
-                <div className="crop-score">
-                  <span className="score-val">--</span>
-                  <span className="score-label text-muted">/ 100</span>
-                </div>
-              </div>
-
-              <div className="suitability-bar-wrapper mt-3">
-                <div className="suitability-bar warning" style={{ width: '0%' }}></div>
-              </div>
-
-              <div className="crop-factors mt-4">
-                <div className="factor success"><CheckCircle size={14} /> Live soil values remain available for re-run</div>
-                <div className={hasSensorPh ? 'factor success' : 'factor warning'}>
-                  {hasSensorPh ? <CheckCircle size={14} /> : <AlertTriangle size={14} />}
-                  pH {hasSensorPh ? 'from live sensor' : 'waiting for live sensor'}
-                </div>
-                <div className="factor success"><CheckCircle size={14} /> City: {modelInputs.city}</div>
-                <div className="factor success"><CheckCircle size={14} /> Planting month: {plantingMonthName}</div>
-              </div>
-
-              <div className="crop-metrics mt-4">
-                <div className="cm-item">
-                  <span className="cm-label">NPK Sent</span>
-                  <span className="cm-val">{compactValue(latest?.nitrogen)} / {compactValue(latest?.phosphorus)} / {compactValue(latest?.potassium)}</span>
-                </div>
-                <div className="cm-item">
-                  <span className="cm-label">pH Sent</span>
-                  <span className="cm-val">{compactValue(modelInputs.ph, 1)}</span>
-                </div>
-                <div className="cm-item">
-                  <span className="cm-label">Request Status</span>
-                  <span className="cm-val">{prediction ? 'Complete' : 'Pending'}</span>
-                </div>
-              </div>
-
-              <button className="btn btn-accent w-full mt-4" onClick={handlePredict} disabled={loading || !canPredict}>
-                Re-run Model
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className="crop-command-center">
-          <div className="panel crop-active-header mb-4">
-            <div className="flex justify-between items-center">
-              <div>
-                <div className="flex items-center gap-3 mb-1">
-                  <Sprout size={24} className="text-success" />
-                  <h2 className="font-heading text-xl">FarmSense AI Command Center - {selectedCrop}</h2>
-                </div>
-                <p className="text-muted text-sm">Deployment authorized - Day 0 - {modelInputs.city}</p>
-              </div>
-              <div className="badge badge-success text-sm">Active Deployment</div>
-            </div>
-          </div>
-
-          <div className="cmd-grid">
-            <div className="panel" style={{ gridColumn: 'span 2' }}>
-              <div className="panel-header">
-                <h2 className="panel-title">Growth Phase Timeline</h2>
-              </div>
-              <div className="phase-timeline">
-                {growthPhases.map((phase, index) => (
-                  <div key={phase.name} className={`phase-node ${index === 0 ? 'active' : ''}`} aria-current={index === 0 ? 'step' : undefined}>
-                    <div className={`phase-dot ${index === 0 ? 'active' : ''}`}></div>
-                    <div className="phase-info">
-                      <span className="phase-name">{phase.name}</span>
-                      <span className="phase-range text-muted">{phase.range}</span>
-                    </div>
-                  </div>
+    <label className="line check">
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={!write || saving}
+        onChange={toggle}
+      />
+      {label}
+      {saving && <small>Saving…</small>}
+    </label>
+  );
+}
+function DayPlan({ cycle: c, today }) {
+  const { post, write } = useFarmData();
+  const [check, why] = guide[c.crop][c.stage] || [
+    'Confirm the stage you see in the field.',
+    'Age alone cannot confirm how far the crop has grown.',
+  ];
+  const next = c.stages[c.stages.indexOf(c.stage) + 1];
+  const path = '/cycles/' + c.id;
+  function record(kind, note, date = today) {
+    return post(path + '/log', { kind, note, date });
+  }
+  return (
+    <section className="panel stack">
+      <span className="eyebrow">
+        Day {1 + (Date.parse(today) - Date.parse(c.planted)) / 86400000} ·{' '}
+        {c.method} {c.planted}
+      </span>
+      <h2>
+        {c.crop} {c.variety} · {c.stage || 'Stage unconfirmed'}
+      </h2>
+      {write && (
+        <form
+          className="line wrap"
+          onSubmit={(e) => {
+            e.preventDefault();
+            record('Stage', e.currentTarget.elements.stage.value);
+          }}
+        >
+          <select
+            name="stage"
+            aria-label="Growth stage"
+            defaultValue={c.stage || ''}
+            required
+          >
+            <option value="">What stage do you see?</option>
+            {c.stages.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+          <button>Confirm stage</button>
+        </form>
+      )}
+      <div className="notice">
+        <strong>Today · {check}</strong>
+        <p>{why}</p>
+      </div>
+      <p>
+        <b>Next · </b>
+        {next
+          ? next + ' — ' + guide[c.crop][next][0]
+          : 'Finish the cycle after the final harvest.'}
+      </p>
+      <small>
+        Scouting prompts · local review pending. See{' '}
+        <a
+          href={
+            'https://agritech.tnau.ac.in/crop_protection/' +
+            c.crop.toLowerCase() +
+            '/' +
+            c.crop.toLowerCase() +
+            '_1.html'
+          }
+        >
+          TNAU field signs
+        </a>
+        . Confirm concerns with a local adviser.
+      </small>
+      <h3>Daily checklist · {today}</h3>
+      {Object.entries({
+        Walk: 'Walk the plot and check wet and dry spots',
+        [c.stage || 'Confirm']: check,
+        Record: 'Write down what changed',
+      }).map(([task, label]) => (
+        <DailyCheck
+          key={today + task + c.done.includes(task)}
+          task={task}
+          label={label}
+          path={path}
+          today={today}
+          done={c.done.includes(task)}
+        />
+      ))}
+      <h3>Field log · grower observations</h3>
+      {write && (
+        <form
+          className="stack"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const f = e.currentTarget;
+            const { kind, note, date } = Object.fromEntries(new FormData(f));
+            if (await record(kind, note, date)) f.reset();
+          }}
+        >
+          <div className="columns">
+            <label>
+              Activity
+              <select name="kind">
+                {['Scouting', 'Rain', 'Irrigation', 'Harvest'].map((s) => (
+                  <option key={s}>{s}</option>
                 ))}
-              </div>
-            </div>
-
-            <div className="panel">
-              <div className="panel-header">
-                <h2 className="panel-title">Active Targets</h2>
-              </div>
-              <div className="targets-list">
-                <div className="target-row">
-                  <Droplets size={16} className="text-primary" />
-                  <div>
-                    <span className="t-name">Soil Moisture</span>
-                    <span className="t-range">Target: 40% - 70%</span>
-                  </div>
-                  <span className="t-current text-success">{formatValue(latest?.moisture, { unit: '%' })}</span>
-                </div>
-                <div className="target-row">
-                  <Zap size={16} className="text-warning" />
-                  <div>
-                    <span className="t-name">Fertilizer Review</span>
-                    <span className="t-range">Based on live NPK</span>
-                  </div>
-                  <span className="t-current">Monitor</span>
-                </div>
-                <div className="target-row">
-                  <BarChart2 size={16} className="text-success" />
-                  <div>
-                    <span className="t-name">Model Crop</span>
-                    <span className="t-range">Latest prediction</span>
-                  </div>
-                  <span className="t-current text-success">{selectedCrop}</span>
-                </div>
-                <div className="target-row warning-row">
-                  <AlertTriangle size={16} className="text-warning" />
-                  <div>
-                    <span className="t-name">pH Watch</span>
-                    <span className="t-range">Target: 6.0 - 7.5</span>
-                  </div>
-                  <span className="t-current text-warning">{formatValue(latest?.ph, { unit: 'pH' })}</span>
-                </div>
-              </div>
-            </div>
+              </select>
+            </label>
+            <label>
+              Observation date
+              <input
+                required
+                type="date"
+                name="date"
+                defaultValue={today}
+                min={c.planted}
+                max={today}
+              />
+            </label>
           </div>
-        </div>
+          <label>
+            What did you see or do?
+            <textarea name="note" required maxLength="500" />
+          </label>
+          <button>Add to log</button>
+        </form>
+      )}
+      <Log cycle={c} />
+      {write && (
+        <button
+          onClick={() =>
+            window.confirm('Finish this crop cycle and keep its records?') &&
+            record('Finish', 'Cycle closed')
+          }
+        >
+          Finish cycle
+        </button>
+      )}
+    </section>
+  );
+}
+function Log({ cycle }) {
+  return cycle.log.map((l) => (
+    <div className="entry" key={l.id}>
+      <small>
+        {l.date} · {l.kind}
+      </small>
+      <p>{l.note}</p>
+    </div>
+  ));
+}
+function Result({ name }) {
+  const [type, set] = useState('');
+  return (
+    <div className="line wrap">
+      <label>
+        {name === 'ph' ? 'pH' : name}
+        <select value={type} onChange={(e) => set(e.target.value)} name={name}>
+          <option value="">Not measured</option>
+          {['low', 'medium', 'high', 'numeric'].map((s) => (
+            <option key={s}>{s}</option>
+          ))}
+        </select>
+      </label>
+      {type === 'numeric' && (
+        <>
+          <label>
+            Value
+            <input
+              type="number"
+              name={name + 'Value'}
+              min="0"
+              max={name === 'ph' ? 14 : undefined}
+              required
+              step="any"
+            />
+          </label>
+          <label>
+            Unit
+            <input
+              name={name + 'Unit'}
+              readOnly={name === 'ph'}
+              defaultValue={name === 'ph' ? 'pH' : ''}
+              required
+              placeholder="As reported"
+            />
+          </label>
+        </>
       )}
     </div>
   );
 }
-
-export default Crop;
+function SoilTests({ plot, tests, today }) {
+  const { post, write } = useFarmData();
+  const [revision, reset] = useState(0);
+  const fields = ['N', 'P', 'K', 'ph'];
+  async function save(e) {
+    e.preventDefault();
+    const values = Object.fromEntries(new FormData(e.currentTarget));
+    const results = {};
+    for (const k of fields)
+      if (values[k])
+        results[k] =
+          values[k] === 'numeric'
+            ? { value: Number(values[k + 'Value']), unit: values[k + 'Unit'] }
+            : { value: values[k] };
+    if (
+      await post('/plots/' + plot + '/tests', {
+        date: values.date,
+        method: values.method,
+        results,
+      })
+    )
+      reset((r) => r + 1);
+  }
+  return (
+    <section className="panel stack">
+      <h2>Soil tests</h2>
+      {write && (
+        <details>
+          <summary>Record a soil test</summary>
+          <form key={revision} onSubmit={save} className="stack">
+            <div className="columns">
+              <label>
+                Test date
+                <input
+                  required
+                  name="date"
+                  type="date"
+                  defaultValue={today}
+                  max={today}
+                />
+              </label>
+              <label>
+                Method
+                <select name="method">
+                  <option>Strip</option>
+                  <option>Kit</option>
+                  <option>Lab</option>
+                </select>
+              </label>
+            </div>
+            <small>
+              Use the category or number on your test. Leave missing results
+              blank.
+            </small>
+            {fields.map((k) => (
+              <Result key={k} name={k} />
+            ))}
+            <button className="primary">Save test</button>
+          </form>
+        </details>
+      )}
+      {!tests.length && <p>No soil test recorded here.</p>}
+      {tests.map((t) => (
+        <div className="entry" key={t.id}>
+          <small>
+            {t.date} · {t.method}
+          </small>
+          <p>
+            {fields
+              .map(
+                (k) =>
+                  k +
+                  ' ' +
+                  (t.results[k]
+                    ? t.results[k].value + ' ' + (t.results[k].unit || '')
+                    : '—'),
+              )
+              .join(' · ')}
+          </p>
+        </div>
+      ))}
+    </section>
+  );
+}
+function Model({ plot, tests, devices }) {
+  const { records, post } = useFarmData();
+  const [result, set] = useState(null);
+  const sources = [
+    ...tests
+      .filter((t) =>
+        ['N', 'P', 'K', 'ph'].every(
+          (k) => typeof t.results[k]?.value === 'number',
+        ),
+      )
+      .map((t) => ({
+        source: 'test',
+        id: t.id,
+        label:
+          t.method +
+          ' · ' +
+          t.date +
+          ' · ' +
+          t.results.N.value +
+          ' ' +
+          t.results.N.unit,
+      })),
+    ...devices
+      .filter(
+        (n) =>
+          n.fresh &&
+          n.verified &&
+          ['nitrogen', 'phosphorus', 'potassium', 'ph'].every(
+            (k) => n.latest[k] != null,
+          ),
+      )
+      .map((n) => ({ source: 'node', id: n.id, label: n.location })),
+  ];
+  return (
+    <section className="panel stack">
+      <h3>Optional crop recommendation</h3>
+      {!records.model ? (
+        <p>Model unavailable. You can still record a crop.</p>
+      ) : sources.length ? (
+        <form
+          className="stack"
+          onChange={() => set(null)}
+          onSubmit={async (e) => {
+            e.preventDefault();
+            set(null);
+            const { id, month } = Object.fromEntries(
+              new FormData(e.currentTarget),
+            );
+            const source = sources.find((s) => s.id === id);
+            if (!source) return;
+            const r = await post('/plots/' + plot + '/predict', {
+              source: source.source,
+              id,
+              month: Number(month),
+            });
+            if (r)
+              set({
+                text: CROP_LABELS[r.prediction] ?? r.prediction,
+                label: source.label,
+              });
+          }}
+        >
+          <label>
+            Numeric source
+            <select name="id">
+              {sources.map((s) => (
+                <option value={s.id} key={s.id}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Planting month
+            <input
+              name="month"
+              required
+              min="1"
+              max="12"
+              type="number"
+              defaultValue={Number(records.today.slice(5, 7))}
+            />
+          </label>
+          <button>Run crop model</button>
+          {result && (
+            <p>
+              Last model result · {result.label} · {result.text}
+            </p>
+          )}
+        </form>
+      ) : (
+        <p>Needs numeric N, P, K and pH from one compatible source.</p>
+      )}
+    </section>
+  );
+}
+export default function Crop() {
+  const { areas, area, chooseArea, records, post, write, nodes } =
+    useFarmData();
+  const plot = area || areas[0]?.id;
+  if (!plot) return <p>Ask staff to map a plot to start your plan.</p>;
+  if (!records) return <p>Opening crop records…</p>;
+  const { today } = records;
+  const cycles = records.cycles.filter((c) => c.plot === plot);
+  const active = cycles.find((c) => c.active);
+  const tests = records.tests.filter((t) => t.plot === plot);
+  const devices = nodes.filter((n) => n.plot === plot);
+  return (
+    <>
+      <h1>Crop Plan</h1>
+      <label className="area">
+        Plot
+        <select value={plot} onChange={(e) => chooseArea(e.target.value)}>
+          {areas.map((a) => (
+            <option value={a.id} key={a.id}>
+              {a.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="split" key={plot}>
+        <div className="stack">
+          {active ? (
+            <DayPlan cycle={active} today={today} />
+          ) : write ? (
+            <form
+              className="panel stack"
+              onSubmit={(e) => {
+                e.preventDefault();
+                post(
+                  '/plots/' + plot + '/cycles',
+                  Object.fromEntries(new FormData(e.currentTarget)),
+                );
+              }}
+            >
+              <h2>What have you planted?</h2>
+              <p>A soil test and sensors are optional.</p>
+              <label>
+                Crop
+                <select name="crop">
+                  <option>Tomato</option>
+                  <option>Onion</option>
+                </select>
+              </label>
+              <label>
+                Variety (optional)
+                <input name="variety" />
+              </label>
+              <div className="columns">
+                <label>
+                  Method
+                  <select name="method">
+                    <option>Sown</option>
+                    <option>Transplanted</option>
+                  </select>
+                </label>
+                <label>
+                  Actual planting date
+                  <input name="planted" type="date" required max={today} />
+                </label>
+              </div>
+              <button className="primary">Save planting</button>
+            </form>
+          ) : (
+            <p>No active planting here.</p>
+          )}
+          {cycles
+            .filter((c) => !c.active)
+            .map((c) => (
+              <details key={c.id} className="panel">
+                <summary>
+                  {c.crop} {c.variety} · {c.planted} · archived
+                </summary>
+                <Log cycle={c} />
+              </details>
+            ))}
+          <SoilTests plot={plot} tests={tests} today={today} />
+        </div>
+        <div className="stack">
+          <Weather compact />
+          <section className="panel stack">
+            <h3>Fresh sensors · this plot</h3>
+            {devices.some((n) => n.verified && n.fresh) ? (
+              devices
+                .filter((n) => n.fresh && n.verified)
+                .map((n) => (
+                  <p key={n.id}>
+                    {n.location} ·{' '}
+                    {n.latest.moisture == null
+                      ? 'Moisture not measured'
+                      : n.latest.moisture + '% moisture'}{' '}
+                    · {when(n.received)}
+                  </p>
+                ))
+            ) : (
+              <p>No fresh, verified readings.</p>
+            )}
+          </section>
+          <Model plot={plot} tests={tests} devices={devices} />
+        </div>
+      </div>
+    </>
+  );
+}

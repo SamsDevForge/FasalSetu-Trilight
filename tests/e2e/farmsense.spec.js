@@ -1,76 +1,97 @@
 import { test, expect } from '@playwright/test';
-
-test('Arduino HTTP telemetry → dashboard command → device acknowledgment → stop and offline state', async ({ page, request }) => {
-  const deviceHeaders = { Authorization: 'Bearer e2e-device-key-only-for-tests' };
-  const dashboardHeaders = { Authorization: 'Bearer e2e-dashboard-key-only-for-tests' };
-  const boot = `browser-${Date.now()}`;
-  let sequence = 0;
-  let state = { control_mode: 'auto', control_reason: 'moisture_satisfied', irrigation_active: false };
-  async function publish(changes = {}) {
-    state = { ...state, ...changes };
-    const result = await request.post('http://127.0.0.1:8001/telemetry', { headers: deviceHeaders, data: {
-      device_id: 'farmsense-01', boot_id: boot, sequence: ++sequence, uptime_ms: sequence * 2000,
-      moisture: 54, air_temperature: 26.5, humidity: 63, pressure: 1008.2, rain_detected: false, ...state,
-    } });
-    expect(result.ok()).toBeTruthy();
-    return (await result.json()).command;
-  }
-  await publish();
-  await request.post('http://127.0.0.1:8001/irrigation-active', { headers: dashboardHeaders, data: { mode: 'auto' } });
-  const initial = await publish();
-  await publish({ applied_command_id: initial.command_id });
-  const heartbeat = setInterval(() => { publish().catch(() => {}); }, 1000);
-  try {
-  // Keep unrelated weather/AI services outside this hardware-flow test.
-  for (const route of ['weather*', 'insights', 'chat/status']) {
-    await page.route(`**/api/${route}`, (handler) => handler.fulfill({ json: { available: false, message: 'Not part of this test' } }));
-  }
-  await page.goto('/dashboard');
-  const control = page.getByRole('region', { name: 'Remote irrigation', exact: true });
-  await expect(control.getByText('Confirmed by Arduino')).toBeVisible();
-  await expect(control.getByRole('button', { name: 'Water now' })).toBeDisabled();
-  await control.getByLabel('Operator key').fill('e2e-operator-key-only-for-tests');
-  await expect(control.getByRole('button', { name: 'Water now' })).toBeEnabled();
-  const started = page.waitForResponse((response) => response.url().endsWith('/api/irrigation/remote') && response.request().method() === 'POST');
-  await control.getByRole('button', { name: 'Water now' }).click();
-  expect((await started).status()).toBe(202);
-  await expect(control.getByText('Awaiting Arduino confirmation')).toBeVisible();
-  await expect(control.getByText('RELAY OFF', { exact: true })).toBeVisible();
-  const command = await publish();
-  expect(command.mode).toBe('remote_on');
-  await publish({ control_mode: 'remote_on', control_reason: 'remote_watering', irrigation_active: true, applied_command_id: command.command_id });
-  await expect(control.getByText('RELAY ON', { exact: true })).toBeVisible();
-  await expect(control.getByText('Confirmed by Arduino')).toBeVisible();
-  // A rain interlock is reflected as an OFF relay even while a timed command exists.
-  await publish({ rain_detected: true, irrigation_active: false, control_reason: 'rain_detected' });
-  await expect(control.getByText('Rain detected: watering paused.')).toBeVisible();
-  await publish({ control_mode: 'off', control_reason: 'connection_lost', rain_detected: false });
-  await expect(control.getByText('Controller stopped this watering command')).toBeVisible();
-  await expect(control.getByText('Server connection lost: remote watering stopped.')).toBeVisible();
-  const stopped = page.waitForResponse((response) => response.url().endsWith('/api/irrigation/remote') && response.request().method() === 'POST');
-  await control.getByRole('button', { name: 'Stop', exact: false }).click();
-  expect((await stopped).status()).toBe(202);
-  const stop = await publish();
-  expect(stop.mode).toBe('off');
-  await publish({ control_mode: 'off', control_reason: 'operator_stop', applied_command_id: stop.command_id, rain_detected: false });
-  await expect(control.getByText('Watering stopped by operator.')).toBeVisible();
-  await page.screenshot({ path: 'test-results/farmsense-desktop.png', fullPage: true });
+import { signIn } from './session';
+test('Mobile farm overview, controller acknowledgement, flow and stale stop', async ({
+  page,
+  request,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(control.getByRole('button', { name: 'Water now' })).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
-  // Once telemetry expires the UI must not continue claiming a confirmed relay state.
-  clearInterval(heartbeat);
-  await expect(control.getByText('OFFLINE', { exact: true })).toBeVisible({ timeout: 12000 });
-  await expect(control.getByRole('button', { name: 'Water now' })).toBeDisabled();
-  await page.screenshot({ path: 'test-results/farmsense-mobile.png', fullPage: true });
-  await page.evaluate(() => window.localStorage.setItem('nxtyield-demo-mode', 'true'));
+  await signIn(page);
+  await page.goto('/dashboard');
+  await expect(page.getByText('Check Mango orchard')).toBeVisible();
+  await page.screenshot({ path: 'test-results/phone.png', fullPage: true });
+  await page.getByLabel('Choose an area').selectOption('east');
+  await page.getByRole('button', { name: /Well pump · controller/ }).click();
+  await expect(
+    page.getByText('Never reported', { exact: true }).first(),
+  ).toBeVisible();
+  let sequence = 0;
+  const send = async (extra = {}) => {
+    const r = await request.post('http://127.0.0.1:8001/telemetry', {
+      headers: { authorization: 'Bearer test-device-only' },
+      data: {
+        device_id: 'P1',
+        boot_id: 'browser',
+        sequence: ++sequence,
+        uptime_ms: 1000 * sequence,
+        moisture: 0,
+        control_mode: 'off',
+        rain_detected: false,
+        irrigation_active: false,
+        ...extra,
+      },
+    });
+    expect(r.ok()).toBeTruthy();
+    return (await r.json()).command;
+  };
+  await send();
+  const start = page.getByRole('button', { name: 'Start 60 s' });
+  await expect(start).toBeEnabled();
+  page.on('dialog', (d) => d.accept());
+  await start.click();
+  await expect(page.getByText('Start · Queued')).toBeVisible();
+  const c = await send();
+  expect(c.mode).toBe('remote_on');
+  await send({
+    applied_command_id: c.command_id,
+    control_mode: 'remote_on',
+    irrigation_active: true,
+    flow_lpm: 0,
+  });
+  await expect(
+    page.getByText('0 L/min', { exact: true }).first(),
+  ).toBeVisible();
+  await expect(page.getByText('Last known values · old')).toBeVisible({
+    timeout: 17000,
+  });
+  await expect(start).toBeDisabled();
+  await page.getByRole('button', { name: 'Send Stop' }).click();
+  await expect(page.getByText('Stop · Queued')).toBeVisible();
+  await expect(
+    page.getByText('Stop unconfirmed. Check the pump on site.').first(),
+  ).toBeVisible();
+  expect((await send()).mode).toBe('off');
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+});
+test('Manual soil test, crop and checklist survive reload', async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto('/crop');
+  await page
+    .getByRole('combobox', { name: 'Plot', exact: true })
+    .selectOption('west');
+  await page
+    .getByRole('combobox', { name: 'Crop', exact: true })
+    .selectOption('Onion');
+  await page.getByLabel('Actual planting date').fill('2025-02-21');
+  await page.getByText('Save planting').click();
+  await page.getByLabel('Growth stage').selectOption('Bulb growth');
+  await page.getByText('Confirm stage').click();
+  await expect(page.getByText(/Today · Compare bulb/)).toBeVisible();
+  await page.getByLabel(/Walk the plot/).check();
+  await page.getByText('Record a soil test').click();
+  await page
+    .getByRole('combobox', { name: 'N', exact: true })
+    .selectOption('low');
+  await page.getByText('Save test').click();
+  await expect(page.getByText(/N low/)).toBeVisible();
   await page.reload();
-  await expect(control.getByText('Demo mode: hardware controls are disabled.')).toBeVisible();
-  await control.getByLabel('Operator key').fill('e2e-operator-key-only-for-tests');
-  for (const name of ['Auto', 'Water now', 'Stop']) {
-    await expect(control.getByRole('button', { name, exact: false })).toBeDisabled();
-  }
-  } finally {
-    clearInterval(heartbeat);
-  }
+  await page
+    .getByRole('combobox', { name: 'Plot', exact: true })
+    .selectOption('west');
+  await expect(page.getByText(/Today · Compare bulb/)).toBeVisible();
+  await expect(page.getByLabel(/Walk the plot/)).toBeChecked();
+  await expect(page.getByText(/N low/)).toBeVisible();
 });

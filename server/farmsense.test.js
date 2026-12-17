@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import irrigationHandler from '../api/irrigation/remote.js';
-import { fetchSensorLatest, normalizeSensorPayload } from './apiUtils.js';
+import irrigationHandler from '../legacy/api/irrigation/remote.js';
+import { fetchSensorLatest, normalizeSensorPayload } from '../legacy/server/apiUtils.js';
 
 const originalFetch = globalThis.fetch;
 const originalEnv = { ...process.env };

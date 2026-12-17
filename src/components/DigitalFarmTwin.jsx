@@ -21,11 +21,7 @@ const FARMER_ENTRY_X = -3.45;
 const FARMER_LANE_Z = 1.38;
 const FARMER_HUT_INNER_X = -3.42;
 const FARMER_HUT_INNER_Z = 1.03;
-const NUTRIENT_RANGES = {
-  nitrogen: [20, 40],
-  phosphorus: [12, 35],
-  potassium: [150, 250],
-};
+
 const CLOUD_PUFFS = [
   [-0.38, -0.02, 0, 0.3],
   [-0.12, 0.08, 0.02, 0.42],
@@ -131,12 +127,7 @@ function environmentFromData({ latest, weather, insights, summary, currentTime, 
   const description = String(weather?.current?.description || '').toLowerCase();
   const hour = currentTime.getHours() + currentTime.getMinutes() / 60;
   const lighting = timeLightingFromHour(hour);
-  const nutrientIssues = Object.entries(NUTRIENT_RANGES)
-    .filter(([key, [low, high]]) => {
-      const value = toNumber(latest?.[key]);
-      return value !== null && (value < low || value > high);
-    })
-    .map(([key]) => key);
+  const nutrientIssues = [];
 
   return {
     moisture,
@@ -147,7 +138,7 @@ function environmentFromData({ latest, weather, insights, summary, currentTime, 
     windDirectionFromApi: apiWindDirection !== null,
     rainDetected: latest?.rain_detected === true || description.includes('rain') || description.includes('drizzle'),
     cloudy: description.includes('cloud') || description.includes('overcast'),
-    irrigationActive: latest?.irrigation_active === true,
+    irrigationActive: latest?.flow_lpm > 0,
     hasSensor: hasSensorData(latest),
     cropName: insights?.crop_health?.crop || insights?.crop_health?.status || 'Field crop',
     updatedAt: latest?.timestamp,
@@ -1110,14 +1101,14 @@ function WindCompass({ env }) {
 
 function StatusStrip({ env, latest, selectedSensor, hoveredSensor }) {
   const updated = env.updatedAt ? formatShortTime(env.updatedAt) : 'waiting';
-  const wind = env.windSpeed === null ? 'Wind waiting' : `Wind ${compactValue(env.windSpeed, 1)} km/h`;
+  const wind = !env.windFromApi ? 'Wind unavailable' : `Wind ${compactValue(env.windSpeed, 1)} km/h`;
   const hovered = hoveredSensor?.id ? sensorData(latest, hoveredSensor.id) : null;
   const hoveredValue = sensorValueText(hovered);
   const status = hovered
     ? `${hovered.label}: ${hoveredValue}`
     : selectedSensor
       ? `Sensor ${selectedSensor.replace(/_/g, ' ')} selected`
-      : `Moisture ${compactValue(env.moisture)}% | ${env.irrigationActive ? 'Irrigation Active' : 'Irrigation Off'} | Crop: ${env.cropName} | ${wind} | Updated ${updated}`;
+      : `Moisture ${compactValue(env.moisture)}% | ${latest?.flow_lpm == null ? 'Flow unverified' : latest.flow_lpm + ' L/min'} | Crop: ${env.cropName} | ${wind} | Updated ${updated}`;
   return <div className="dft-status-strip">{status}</div>;
 }
 
@@ -1203,6 +1194,7 @@ export default function DigitalFarmTwin({ latest, weather, insights, summary, co
             gl.shadowMap.needsUpdate = true;
           }}
         >
+          <ambientLight intensity={env.night ? 0.95 : 0.14} color="#d6e7ff" />
           <FarmTwinScene
             env={env}
             latest={latest}
@@ -1214,7 +1206,6 @@ export default function DigitalFarmTwin({ latest, weather, insights, summary, co
           />
         </FarmCanvas>
 
-        {!env.hasSensor && mode !== 'demo' && <div className="dft-waiting">Waiting for sensor data</div>}
         <SensorHoverTooltip latest={latest} hoveredSensor={hoveredSensor} />
 
         <div className="dft-controls" aria-label="Digital farm twin controls">
@@ -1229,9 +1220,10 @@ export default function DigitalFarmTwin({ latest, weather, insights, summary, co
         </div>
 
         <div className="dft-time-chip">{env.timeLabel}</div>
-        <WindCompass env={env} />
+        {env.windFromApi && <WindCompass env={env} />}
         <SensorLabelOverlay latest={latest} env={env} visible={labelsVisible} />
-        <StatusStrip env={env} latest={latest} selectedSensor={selectedSensor} hoveredSensor={hoveredSensor} />
+        {env.hasSensor ? <StatusStrip env={env} latest={latest} selectedSensor={selectedSensor} hoveredSensor={hoveredSensor} />
+          : <div className="dft-status-strip">Illustration · no live readings selected</div>}
       </div>
       <div className={`dft-live-dot ${connected ? 'is-live' : ''}`} aria-hidden="true" />
     </div>

@@ -4,6 +4,8 @@
 #define SECRET_PASS "CHANGE_ME"
 #define FARMSENSE_DEVICE_ID "farmsense-01"
 #define FARMSENSE_DEVICE_API_KEY "CHANGE_ME"
+// Optional after bench calibration: define FARMSENSE_FLOW_PIN and
+// FARMSENSE_PULSES_PER_LITRE in the private header. See hardware/README.md.
 // Hostname only, without scheme or path. Use HTTPS for an internet-facing server.
 #define FARMSENSE_HOST "your-farmsense-server.example"
 #define FARMSENSE_PORT 443

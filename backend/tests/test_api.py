@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
 import pytest
 
-from backend.app import Settings, create_app
+from backend.legacy import Settings, create_app
 
 
 DEVICE = {"Authorization": "Bearer test-device-key-123456789"}

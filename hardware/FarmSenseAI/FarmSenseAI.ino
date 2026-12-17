@@ -54,6 +54,31 @@ const char* offReason = "startup";
 uint32_t sequenceNumber = 0, lastSampleAt = 0, lastWifiAttemptAt = 0;
 uint32_t lastServerAt = 0, pumpStartedAt = 0, remoteStartedAt = 0, remoteBudgetMs = 0;
 
+// Optional calibrated pulse meter. No pin or calibration is assumed for a new installation.
+#if defined(FARMSENSE_FLOW_PIN) && defined(FARMSENSE_PULSES_PER_LITRE)
+static_assert(FARMSENSE_PULSES_PER_LITRE > 0, "Set measured pulses per litre");
+volatile uint32_t flowPulses = 0;
+uint32_t flowWindowStart = 0;
+bool flowReady = false;
+void onFlowPulse() { ++flowPulses; }
+
+void addFlow(JsonDocument& doc) {
+  if (!flowReady) return;
+  const uint32_t now = millis();
+  const uint32_t elapsed = now - flowWindowStart;
+  if (elapsed < SAMPLE_INTERVAL_MS) return;
+  noInterrupts();
+  const uint32_t count = flowPulses;
+  flowPulses = 0;
+  interrupts();
+  flowWindowStart = now;
+  // Discard an extended offline window instead of displaying it as current flow.
+  if (elapsed <= SAMPLE_INTERVAL_MS * 3UL) {
+    doc["flow_lpm"] = count * 60000.0F / (elapsed * float(FARMSENSE_PULSES_PER_LITRE));
+  }
+}
+#endif
+
 void preTransmission() { digitalWrite(MAX485_DE_RE, HIGH); }
 void postTransmission() { digitalWrite(MAX485_DE_RE, LOW); }
 
@@ -155,6 +180,9 @@ void publishTelemetry() {
   doc["boot_id"] = bootId;
   doc["sequence"] = sequenceNumber++;
   doc["uptime_ms"] = millis();
+#if defined(FARMSENSE_FLOW_PIN) && defined(FARMSENSE_PULSES_PER_LITRE)
+  addFlow(doc);
+#endif
   if (moistureValid) doc["moisture"] = soilMoisture;
   else doc["moisture"] = nullptr;
   putReading(doc, "soil_temperature", soilTemperature, -55, 125);
@@ -219,6 +247,15 @@ void setup() {
   // Establish the off level before enabling the relay output.
   digitalWrite(RELAY_PIN, RELAY_OFF);
   pinMode(RELAY_PIN, OUTPUT);
+#if defined(FARMSENSE_FLOW_PIN) && defined(FARMSENSE_PULSES_PER_LITRE)
+  const int flowInterrupt = digitalPinToInterrupt(FARMSENSE_FLOW_PIN);
+  if (flowInterrupt != NOT_AN_INTERRUPT) {
+    pinMode(FARMSENSE_FLOW_PIN, INPUT_PULLUP);
+    attachInterrupt(flowInterrupt, onFlowPulse, RISING);
+    flowWindowStart = millis();
+    flowReady = true;
+  }
+#endif
   pinMode(SOIL_PIN, INPUT); pinMode(RAIN_PIN, INPUT);
   pinMode(MAX485_DE_RE, OUTPUT); digitalWrite(MAX485_DE_RE, LOW);
   Serial.begin(115200);
