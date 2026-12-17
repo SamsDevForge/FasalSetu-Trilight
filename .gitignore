@@ -1,0 +1,46 @@
+# Logs
+logs
+*.log
+*.out
+vite-*.err
+vite-*.out
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+.vercel
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# FarmSense runtime data and private credentials
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+data/
+*.sqlite3*
+hardware/FarmSenseAI/arduino_secrets.h
+test-results/
+playwright-report/
+
+.tools/
+.packages/
+.ruff_cache/

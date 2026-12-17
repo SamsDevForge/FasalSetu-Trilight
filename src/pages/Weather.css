@@ -1,0 +1,348 @@
+.page-weather {
+  display: flex;
+  flex-direction: column;
+}
+
+.weather-hero {
+  background:
+    radial-gradient(circle at 12% 20%, rgba(216, 155, 43, 0.12), transparent 18rem),
+    linear-gradient(135deg, rgba(25, 32, 28, 0.9) 56%, rgba(58, 123, 140, 0.08) 100%);
+}
+
+.weather-main {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 2rem;
+}
+
+.temp-display {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+}
+
+.weather-condition-icon {
+  flex-shrink: 0;
+  filter: drop-shadow(0 0 12px currentColor);
+}
+
+.weather-condition-icon--sun,
+.weather-condition-icon--partly {
+  color: var(--color-amber);
+}
+
+.weather-condition-icon--cloud {
+  color: #a9b8bd;
+}
+
+.weather-condition-icon--rain {
+  color: var(--color-blue);
+}
+
+.weather-condition-icon--storm {
+  color: #d8a84c;
+}
+
+.weather-condition-icon--snow {
+  color: #b9e5ee;
+}
+
+.weather-condition-icon--fog {
+  color: var(--text-muted);
+}
+
+.weather-condition-icon--night {
+  color: #aebee8;
+}
+
+.w-temp-large {
+  font-family: var(--font-heading);
+  font-size: 4rem;
+  font-weight: 700;
+  color: var(--text-main);
+  line-height: 1;
+  display: block;
+}
+
+.w-metrics-grid {
+  display: flex;
+  gap: 1px;
+  background-color: rgba(58, 74, 65, 0.72);
+  border: 1px solid rgba(58, 74, 65, 0.78);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.w-metric-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 1.25rem 1rem;
+  background:
+    linear-gradient(145deg, rgba(62, 142, 99, 0.035), transparent 62%),
+    rgba(17, 21, 19, 0.42);
+  flex: 1;
+}
+
+.w-m-label {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.w-m-val {
+  font-family: var(--font-heading);
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: var(--text-main);
+  white-space: nowrap;
+}
+
+.w-m-unit {
+  font-size: 0.875rem;
+  color: var(--text-muted);
+  font-weight: 500;
+  margin-left: 0.15rem;
+  text-transform: none;
+}
+
+/* Forecast Ribbon */
+.ribbon-container {
+  display: flex;
+  justify-content: space-between;
+  gap: 1px;
+  background-color: rgba(58, 74, 65, 0.72);
+  border: 1px solid rgba(58, 74, 65, 0.78);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.ribbon-node {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  flex: 1;
+  padding: 1rem 0.5rem;
+  background-color: rgba(17, 21, 19, 0.46);
+  transition: background-color 0.2s;
+}
+
+.ribbon-node:hover, .ribbon-node.active {
+  background-color: rgba(42, 54, 48, 0.72);
+}
+
+.r-day {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.ribbon-node.active .r-day {
+  color: var(--color-success);
+}
+
+.r-high {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.r-low {
+  font-size: 0.75rem;
+}
+
+.r-rain-bar {
+  width: 4px;
+  height: 30px;
+  background-color: var(--border-color);
+  border-radius: 2px;
+  display: flex;
+  align-items: flex-end;
+}
+
+.r-rain-fill {
+  width: 100%;
+  background-color: var(--color-blue);
+  border-radius: 2px;
+  transition: height 0.3s;
+}
+
+.r-rain-label {
+  font-size: 0.65rem;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+/* Bottom Grid */
+.weather-bottom-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+}
+
+.chart-title {
+  font-family: var(--font-primary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.chart-wrapper {
+  margin-bottom: 1.5rem;
+}
+
+.legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.legend-dot.success { background-color: var(--color-amber); }
+.legend-dot.muted { background-color: var(--text-muted); }
+.legend-text { font-size: 0.75rem; color: var(--text-muted); }
+.flex { display: flex; }
+.gap-2 { gap: 0.5rem; }
+
+/* Crop Recommendation Matrix */
+.rec-matrix {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.rec-matrix-item {
+  padding: 1rem;
+  border: 1px solid rgba(58, 74, 65, 0.76);
+  background:
+    linear-gradient(145deg, rgba(62, 142, 99, 0.035), transparent 60%),
+    rgba(17, 21, 19, 0.42);
+  border-radius: var(--radius-sm);
+  transition: border-color 0.2s;
+}
+
+.rec-matrix-item.optimal {
+  border-color: rgba(62, 142, 99, 0.4);
+  background: linear-gradient(90deg, rgba(62, 142, 99, 0.07) 0%, transparent 100%);
+}
+
+.rec-matrix-item.optimal::before {
+  display: none; /* Remove sci-fi accent lines */
+}
+
+.rec-m-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.75rem;
+}
+
+.r-crop-name {
+  font-family: var(--font-heading);
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.suitability-bar-wrapper {
+  width: 100%;
+  height: 4px;
+  background-color: var(--border-color);
+  border-radius: 2px;
+  margin-bottom: 0.75rem;
+}
+
+.suitability-bar {
+  height: 100%;
+  border-radius: 2px;
+}
+.suitability-bar.success { background-color: var(--color-success); }
+.suitability-bar.warning { background-color: var(--color-amber); }
+
+.rec-reason {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.mb-4 { margin-bottom: 1.5rem; }
+.text-primary { color: var(--color-blue); }
+
+@media (max-width: 1100px) {
+  .weather-main {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .w-metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .weather-bottom-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .temp-display {
+    gap: 1rem;
+  }
+
+  .temp-display > .weather-condition-icon {
+    width: 46px;
+    height: 46px;
+  }
+
+  .w-temp-large {
+    font-size: 3rem;
+  }
+
+  .forecast-ribbon-panel {
+    overflow: hidden;
+  }
+
+  .ribbon-container {
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+
+  .ribbon-node {
+    min-width: 86px;
+  }
+
+  .chart-wrapper {
+    min-width: 0;
+    overflow: hidden;
+  }
+}
+
+@media (max-width: 480px) {
+  .w-metrics-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .w-metric-box {
+    align-items: flex-start;
+    padding: 1rem;
+  }
+
+  .rec-m-header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+}
